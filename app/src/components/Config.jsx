@@ -1,30 +1,44 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
+import { parseKey, readKeyFile } from '../lib/parseKey'
 
 const LETTERS = ['A', 'B', 'C', 'D', 'E']
 
-// aceita "ABCDE..." (em ordem) ou pares "1-A 2:B 3)C"
-function parseKey(text, questions) {
-  const pairs = [...text.matchAll(/(\d{1,3})\s*[-:.)=]?\s*([A-Ea-e])\b/g)]
-  const map = {}
-  if (pairs.length >= 2) pairs.forEach((m) => (map[+m[1]] = m[2].toUpperCase()))
-  else
-    [...text.toUpperCase().replace(/[^A-E]/g, '')].forEach((l, i) => {
-      if (questions[i]) map[questions[i].number] = l
-    })
-  return map
-}
-
 export default function Config({ questions, setQuestions, onStart, onReset }) {
   const [key, setKey] = useState('')
+  const [keyMsg, setKeyMsg] = useState('')
+  const [keyBusy, setKeyBusy] = useState(false)
+  const fileInput = useRef(null)
   const [editing, setEditing] = useState(null)
   const [filter, setFilter] = useState('all')
   const done = questions.filter((q) => q.answer).length
   const pct = questions.length ? (done / questions.length) * 100 : 0
 
   const patch = (id, p) => setQuestions(questions.map((q) => (q.id === id ? { ...q, ...p } : q)))
-  const applyKey = () => {
-    const map = parseKey(key, questions)
+  const applyText = (text) => {
+    const map = parseKey(text, questions)
+    const hits = questions.filter((q) => map[q.number]).length
+    if (!hits) {
+      setKeyMsg('Nenhuma resposta reconhecida. Use o formato "1-A 2-B…" ou "ABCDE…".')
+      return
+    }
     setQuestions(questions.map((q) => (map[q.number] ? { ...q, answer: map[q.number] } : q)))
+    setKeyMsg(`${hits} de ${questions.length} respostas aplicadas.`)
+  }
+  const applyKey = () => applyText(key)
+  const onKeyFile = async (file) => {
+    if (!file) return
+    setKeyBusy(true)
+    setKeyMsg('')
+    try {
+      const text = await readKeyFile(file)
+      setKey(text.slice(0, 20000))
+      applyText(text)
+    } catch (e) {
+      setKeyMsg(e.message || 'Falha ao ler o arquivo de gabarito.')
+    } finally {
+      setKeyBusy(false)
+      if (fileInput.current) fileInput.current.value = ''
+    }
   }
   const shown = questions.filter((q) => (filter === 'all' ? true : filter === 'todo' ? !q.answer : !!q.answer))
 
@@ -59,7 +73,20 @@ export default function Config({ questions, setQuestions, onStart, onReset }) {
             rows={3}
             className="mt-2 w-full rounded-md border border-line bg-inset p-2 font-mono text-sm outline-none focus:border-accent focus:ring-1 focus:ring-accent"
           />
-          <button onClick={applyKey} className="btn-primary mt-2">Aplicar gabarito</button>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <button onClick={applyKey} className="btn-primary">Aplicar gabarito</button>
+            <input
+              ref={fileInput}
+              type="file"
+              accept=".pdf,.txt,application/pdf,text/plain"
+              hidden
+              onChange={(e) => onKeyFile(e.target.files[0])}
+            />
+            <button disabled={keyBusy} onClick={() => fileInput.current.click()} className="btn">
+              {keyBusy ? 'Lendo…' : 'Enviar gabarito (PDF ou TXT)'}
+            </button>
+            {keyMsg && <span className="text-xs text-muted">{keyMsg}</span>}
+          </div>
         </div>
       </details>
 

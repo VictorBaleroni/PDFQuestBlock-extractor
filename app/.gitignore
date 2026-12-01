@@ -22,3 +22,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# PDFs de exemplo (provas de terceiros)
+*.pdf
